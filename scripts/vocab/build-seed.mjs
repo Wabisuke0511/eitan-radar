@@ -10,15 +10,21 @@ const TYPES = ['word', 'phrase', 'idiom'];
 const lv = process.argv[2];
 if (!LEVELS.includes(lv)) { console.error('級を指定してください：' + LEVELS.join(' / ')); process.exit(2); }
 const dir = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, '$1')), '../../supabase/seed/vocab');
-const src = path.join(dir, `vocab_${lv}.tsv`);
-const lines = fs.readFileSync(src, 'utf8').replace(/\r\n/g, '\n').split('\n').filter((l) => l.trim());
-const head = lines.shift().split('\t');
+// 1つの級を複数のファイルに分けてよい（例：vocab_p2.tsv ＋ vocab_p2_idioms.tsv）
+const filesOf = (l) => fs.readdirSync(dir).filter((f) => new RegExp(`^vocab_${l}(_[\\w-]+)?\\.tsv$`).test(f)).sort();
 const want = ['level', 'type', 'theme', 'en', 'ja', 'example_en', 'example_ja'];
-if (head.join() !== want.join()) { console.error('見出し行がちがいます：' + head.join()); process.exit(1); }
+const lines = [];
+for (const f of filesOf(lv)) {
+  const ls = fs.readFileSync(path.join(dir, f), 'utf8').replace(/\r\n/g, '\n').split('\n');
+  const head = ls.shift().split('\t');
+  if (head.join() !== want.join()) { console.error(`${f}：見出し行がちがいます：` + head.join()); process.exit(1); }
+  ls.forEach((line, i) => { if (line.trim()) lines.push({ line, n: `${f} ${i + 2}` }); });
+}
+if (!lines.length) { console.error(`vocab_${lv}*.tsv が見つかりません`); process.exit(1); }
 
 const errors = [], warns = [], rows = [], seenEn = new Map(), seenJa = new Map();
-lines.forEach((line, i) => {
-  const n = i + 2, c = line.split('\t');
+lines.forEach(({ line, n }) => {
+  const c = line.split('\t');
   while (c.length < 7) c.push('');
   const [level, type, theme, en, ja, exEn, exJa] = c.map((s) => s.trim());
   if (c.length > 7) errors.push(`${n}行：列が多すぎます`);
@@ -36,9 +42,7 @@ lines.forEach((line, i) => {
 });
 // ほかの級の TSV と英語が重なっていないか（同じ語を2つの級で出さない）
 for (const other of LEVELS.filter((x) => x !== lv)) {
-  const f = path.join(dir, `vocab_${other}.tsv`);
-  if (!fs.existsSync(f)) continue;
-  const ens = new Set(fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n').split('\n').slice(1).map((l) => (l.split('\t')[3] || '').trim().toLowerCase()).filter(Boolean));
+  const ens = new Set(filesOf(other).flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').replace(/\r\n/g, '\n').split('\n').slice(1).map((l) => (l.split('\t')[3] || '').trim().toLowerCase()).filter(Boolean)));
   rows.forEach((r) => { if (ens.has(r.en.toLowerCase())) warns.push(`${other}級にも同じ英語があります：${r.en}`); });
 }
 warns.forEach((w) => console.warn('注意 ' + w));
@@ -46,7 +50,7 @@ if (errors.length) { errors.forEach((e) => console.error('エラー ' + e)); pro
 
 const q = (s) => (s ? `'${s.replace(/'/g, "''")}'` : 'null');
 const values = rows.map((r) => `  (${q(r.level)}, ${q(r.en)}, ${q(r.ja)}, ${q(r.type)}, ${q(r.theme)}, ${q(r.exEn)}, ${q(r.exJa)}, true)`).join(',\n');
-const sql = `-- ${lv === 'p2' ? '準2' : lv === 'p1' ? '準1' : lv}級の語彙（${rows.length}語）。scripts/vocab/build-seed.mjs で vocab_${lv}.tsv から生成。手で編集しない。
+const sql = `-- ${lv === 'p2' ? '準2' : lv === 'p1' ? '準1' : lv}級の語彙（${rows.length}語）。scripts/vocab/build-seed.mjs で vocab_${lv}*.tsv から生成。手で編集しない。
 -- 単語の選定は CEFR-J Wordlist Version 1.6（東京外国語大学投野由紀夫研究室）を元にしている。
 -- Supabase の SQL Editor で実行する。同じ (level, en) があれば内容を上書きし、id は変えない（記録を壊さない）。
 begin;

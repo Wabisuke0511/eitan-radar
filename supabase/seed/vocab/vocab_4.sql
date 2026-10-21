@@ -1,4 +1,4 @@
--- 4級の語彙（580語）。scripts/vocab/build-seed.mjs で vocab_4.tsv から生成。手で編集しない。
+-- 4級の語彙（580語）。scripts/vocab/build-seed.mjs で vocab_4*.tsv から生成。手で編集しない。
 -- 単語の選定は CEFR-J Wordlist Version 1.6（東京外国語大学投野由紀夫研究室）を元にしている。
 -- Supabase の SQL Editor で実行する。同じ (level, en) があれば内容を上書きし、id は変えない（記録を壊さない）。
 begin;
